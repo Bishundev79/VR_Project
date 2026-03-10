@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Virtual Apartment Walkthrough Simulation</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #0a0a0f;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    #canvas-container {
+      position: absolute;
+      inset: 0;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    /* ─── Crosshair ──────────────────────────────────────────── */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 20px;
+      height: 20px;
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    #crosshair::before,
+    #crosshair::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.85);
+      border-radius: 2px;
+    }
+
+    #crosshair::before {
+      width: 2px;
+      height: 14px;
+      top: 3px;
+      left: 9px;
+    }
+
+    #crosshair::after {
+      width: 14px;
+      height: 2px;
+      left: 3px;
+      top: 9px;
+    }
+
+    /* ─── Prompt ─────────────────────────────────────────────── */
+    #prompt {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      padding: 8px 22px;
+      border-radius: 24px;
+      font-size: 15px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+      z-index: 100;
+      transition: opacity 0.2s;
+      opacity: 0;
+    }
+
+    #prompt.visible {
+      opacity: 1;
+    }
+
+    /* ─── Room Name ──────────────────────────────────────────── */
+    #room-name {
+      position: fixed;
+      top: 36px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #ffe08a;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+      z-index: 100;
+      transition: opacity 0.5s;
+      opacity: 0;
+    }
+
+    #room-name.visible {
+      opacity: 1;
+    }
+
+    /* ─── HUD Controls Panel ─────────────────────────────────── */
+    #controls-panel {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      background: rgba(5, 5, 15, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
+      border-radius: 12px;
+      padding: 16px 20px;
+      color: #ccc;
+      font-size: 13px;
+      line-height: 1.9;
+      z-index: 100;
+      pointer-events: none;
+      transition: opacity 0.3s, transform 0.3s;
+      min-width: 190px;
+    }
+
+    #controls-panel.hidden {
+      opacity: 0;
+      transform: translateX(-10px);
+    }
+
+    #controls-panel h3 {
+      color: #fff;
+      font-size: 12px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 8px;
+    }
+
+    .ctrl-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .ctrl-key {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 5px;
+      padding: 1px 7px;
+      font-size: 11px;
+      color: #fff;
+      font-family: monospace;
+    }
+
+    /* ─── Minimap ────────────────────────────────────────────── */
+    #minimap-wrap {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 100;
+    }
+
+    #minimap {
+      width: 160px;
+      height: 130px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.7);
+      position: relative;
+      overflow: hidden;
+    }
+
+    #minimap-label {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.4);
+      text-align: right;
+      margin-top: 4px;
+      letter-spacing: 1px;
+    }
+
+    #minimap canvas {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ─── Stats ──────────────────────────────────────────────── */
+    #stats {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      color: rgba(255, 255, 255, 0.35);
+      font-size: 11px;
+      pointer-events: none;
+      z-index: 100;
+      font-family: monospace;
+    }
+
+    /* ─── Overlay (click to start) ───────────────────────────── */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      transition: opacity 0.6s;
+    }
+
+    #overlay.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #overlay h1 {
+      font-size: 36px;
+      color: #fff;
+      margin-bottom: 12px;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+
+    #overlay p {
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 15px;
+      margin-bottom: 8px;
+    }
+
+    #overlay .sub {
+      color: rgba(255, 200, 80, 0.85);
+      font-size: 13px;
+      margin-bottom: 40px;
+    }
+
+    #start-btn {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: #fff;
+      border: none;
+      padding: 14px 40px;
+      border-radius: 30px;
+      font-size: 16px;
+      cursor: pointer;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      box-shadow: 0 8px 32px rgba(102, 126, 234, 0.4);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    #start-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 40px rgba(102, 126, 234, 0.6);
+    }
+
+    /* ─── Light indicator ────────────────────────────────────── */
+    #light-status {
+      position: fixed;
+      top: 20px;
+      right: 200px;
+      background: rgba(0, 0, 0, 0.6);
+      border-radius: 8px;
+      padding: 6px 14px;
+      color: #aaa;
+      font-size: 12px;
+      pointer-events: none;
+      z-index: 100;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    #toggle-hint {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 255, 255, 0.25);
+      font-size: 11px;
+      pointer-events: none;
+      z-index: 100;
+      letter-spacing: 1px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Start Overlay -->
+  <div id="overlay">
+    <h1>🏠 Virtual Apartment Walkthrough</h1>
+    <p>Interactive Virtual Reality Simulation — University Project</p>
+    <p class="sub">Unity VR Concepts Demo · Keyboard + Mouse · macOS Compatible</p>
+    <button id="start-btn" onclick="startSimulation()">▶ &nbsp; Enter Simulation</button>
+  </div>
+
+  <!-- Crosshair -->
+  <div id="crosshair"></div>
+
+  <!-- Interaction Prompt -->
+  <div id="prompt"></div>
+
+  <!-- Room Name -->
+  <div id="room-name"></div>
+
+  <!-- Controls HUD -->
+  <div id="controls-panel">
+    <h3>Controls</h3>
+    <div class="ctrl-row"><span>Move</span><span><span class="ctrl-key">W</span><span class="ctrl-key">A</span><span
+          class="ctrl-key">S</span><span class="ctrl-key">D</span></span></div>
+    <div class="ctrl-row"><span>Turn</span><span><span class="ctrl-key">Q</span><span class="ctrl-key">E</span> / <span
+          class="ctrl-key">◀</span><span class="ctrl-key">▶</span></span></div>
+    <div class="ctrl-row"><span>Look</span><span><span class="ctrl-key">Mouse</span></span></div>
+    <div class="ctrl-row"><span>Interact</span><span><span class="ctrl-key">E</span></span></div>
+    <div class="ctrl-row"><span>Sprint</span><span><span class="ctrl-key">Shift</span></span></div>
+    <div class="ctrl-row"><span>Toggle HUD</span><span><span class="ctrl-key">H</span></span></div>
+    <div class="ctrl-row"><span>Exit cursor</span><span><span class="ctrl-key">Esc</span></span></div>
+  </div>
+
+  <!-- Light status -->
+  <div id="light-status">💡 Lights: All ON</div>
+
+  <!-- Minimap -->
+  <div id="minimap-wrap">
+    <div id="minimap"><canvas id="mm-canvas"></canvas></div>
+    <div id="minimap-label">MINIMAP</div>
+  </div>
+
+  <!-- Stats -->
+  <div id="stats">FPS: --</div>
+  <div id="toggle-hint">[H] TOGGLE HUD</div>
+
+  <div id="canvas-container"></div>
+
+  <!-- Three.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+
+  <script>
+    // ═══════════════════════════════════════════════════════════════
+    // VIRTUAL APARTMENT WALKTHROUGH — Three.js Simulation
+    // Mirrors the Unity C# implementation concepts:
+    //   FirstPersonController, MouseLook, InteractionSystem,
+    //   DoorController, LightToggle, UIController, RoomTrigger
+    // ═══════════════════════════════════════════════════════════════
+
+    let scene, camera, renderer, clock;
+    let keys = {};
+    let yaw = 0, pitch = 0;
+    let pointerLocked = false;
+    let frameCount = 0, lastFPSTime = performance.now();
+    let hudVisible = true;
+
+    // IInteractable objects
+    const interactables = [];
+    // Room trigger zones
+    const roomZones = [];
+    // Active lights tracking
+    const roomLights = {};
+    let currentRoomName = '';
+    let roomNameTimer = 0;
+
+    // Player state
+    const player = {
+      pos: new THREE.Vector3(0, 1.7, 0),
+      vel: new THREE.Vector3(),
+      speed: 5,
+      sprintMult: 1.7,
+      radius: 0.4,
+    };
+
+    // Collision walls (axis-aligned boxes)
+    const walls = [];
+
+    // ─────────────────────────────────────────────────────────────
+    //  INIT
+    // ─────────────────────────────────────────────────────────────
+    function init() {
+      clock = new THREE.Clock();
+
+      // Scene
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x87ceeb);
+      scene.fog = new THREE.Fog(0x87ceeb, 20, 60);
+
+      // Camera (eye-level)
+      camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 80);
+      camera.position.copy(player.pos);
+
+      // Renderer
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.9;
+      document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+      buildApartment();
+      setupLighting();
+      setupMinimap();
+      setupInput();
+      animate();
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  APARTMENT BUILDER
+    // ─────────────────────────────────────────────────────────────
+    const MAT = {
+      floor: () => mat(0xc4a882, 0.2, 0.0),
+      carpet: () => mat(0x6a80a0, 0.4, 0.0),
+      wall: () => mat(0xf4f0e8, 0.15, 0.0),
+      ceiling: () => mat(0xfafafa, 0.05, 0.0),
+      wood: () => mat(0x8b6914, 0.3, 0.1),
+      dark: () => mat(0x2a2a3a, 0.3, 0.4),
+      white: () => mat(0xffffff, 0.1, 0.0),
+      kitchen: () => mat(0xe8e0d0, 0.1, 0.3),
+      bathroom: () => mat(0xddeeff, 0.05, 0.5),
+      door: () => mat(0x7a5c30, 0.3, 0.1),
+      sofa: () => mat(0x6b4f3a, 0.5, 0.0),
+      bed: () => mat(0xb0c4de, 0.4, 0.0),
+      metal: () => mat(0xaaaaaa, 0.1, 0.9),
+      glass: (op = 0.3) => {
+        const m = new THREE.MeshPhysicalMaterial({ color: 0xaaddff, transparent: true, opacity: op, roughness: 0, metalness: 0.1 });
+        return m;
+      },
+      emission: (col) => new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.5, roughness: 1 }),
+    };
+
+    function mat(col, rough = 0.8, metal = 0) {
+      return new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal });
+    }
+
+    function box(w, h, d, mat, rx = 0, ry = 0, rz = 0) {
+      const g = new THREE.BoxGeometry(w, h, d);
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.rotation.set(rx, ry, rz);
+      return m;
+    }
+
+    function place(mesh, x, y, z) {
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      return mesh;
+    }
+
+    // Register collision wall (AABB)
+    function addWall(x, y, z, w, h, d) {
+      walls.push({ minX: x - w / 2, maxX: x + w / 2, minY: y - h / 2, maxY: y + h / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    function buildApartment() {
+      buildHallway();
+      buildLivingRoom();
+      buildBedroom();
+      buildKitchen();
+      buildBathroom();
+    }
+
+    // ─── HALLWAY (connects all rooms: z from -6 to 6, x 0±1.2) ──
+    function buildHallway() {
+      const H = 3;
+      place(box(2.4, 0.1, 12, MAT.floor()), 0, 0.05, 0);
+      place(box(2.4, 0.1, 12, MAT.ceiling()), 0, H + 0.05, 0);
+      
+      // End walls
+      wallMesh(0, H / 2, 6.1, 2.5, H, thick=0.12, true);
+      wallMesh(0, H / 2, -6.1, 2.5, H, thick=0.12, true);
+      
+      // Remainder walls that rooms don't cover (rooms cover -6 to 5.5)
+      wallMesh(-1.2, H / 2, 5.75, 0.12, H, 0.5, true); 
+      wallMesh(1.2, H / 2, 5.75, 0.12, H, 0.5, true); 
+
+      const hl = addPointLight(0, 2.6, 0, 0xfff8e0, 1.5, 6, 'hallway');
+      roomLights['Hallway'] = [hl];
+      roomZones.push({ minX: -1.2, maxX: 1.2, minZ: -6, maxZ: 6, name: 'Hallway' });
+    }
+function buildLivingRoom() {
+      const W = 8, D = 6, H = 3;
+      const minX = -9.2, maxX = -1.2;
+      const minZ = -0.5, maxZ = 5.5;
+
+      place(box(W, 0.1, D, MAT.carpet()), (minX+maxX)/2, 0.05, (minZ+maxZ)/2);
+      place(box(W + 0.2, 0.1, D + 0.2, MAT.ceiling()), (minX+maxX)/2, H + 0.05, (minZ+maxZ)/2);
+
+      const doorCenterZ = 1.7; // 1.25 to 2.15
+      buildRoomWalls(minX, maxX, minZ, maxZ, 'E', doorCenterZ, 1.1);
+
+      const ox = (minX+maxX)/2, oz = (minZ+maxZ)/2;
+      
+      makeSofa(ox - 2, 0.4, oz + 2);
+      makeTVStand(ox - 3.2, 0, oz - 2);
+      makeCoffeeTable(ox - 1, 0, oz + 0.5);
+      makeBookshelf(ox - 3.7, 0, oz + 2.5);
+      makeRug(ox - 1, 0.12, oz + 0.5, 4, 2.5);
+
+      // East wall door: Wall spans Z axis. Initial rotation Math.PI/2 (opening to hallway)
+      const doorWall = 'E'; // E means +X normal
+      new Door(maxX + 0.06, 0, doorCenterZ - 0.45, 'Living Room', -Math.PI/2, -Math.PI/2);
+      
+      const ll = addPointLight(ox, 2.6, oz, 0xfff5d0, 2, 9, 'living');
+      roomLights['Living Room'] = [ll];
+      roomZones.push({ minX, maxX, minZ, maxZ, name: 'Living Room' });
+    }
+function buildBedroom() {
+      const W = 5, D = 6.5, H = 3;
+      const minX = 1.2, maxX = 6.2;
+      const minZ = -1.0, maxZ = 5.5;
+      const ox = (minX+maxX)/2, oz = (minZ+maxZ)/2;
+
+      place(box(W, 0.1, D, mat(0x9a8070, 0.6)), ox, 0.05, oz);
+      place(box(W, 0.1, D, MAT.ceiling()), ox, H + 0.05, oz);
+
+      const doorCenterZ = 2.5; 
+      buildRoomWalls(minX, maxX, minZ, maxZ, 'W', doorCenterZ, 1.1);
+
+      makeBed(ox + 1, 0, oz + 1.2);
+      makeWardrobe(ox + 1.8, 0, oz - 1.8);
+      makeDesk(ox - 1.2, 0, oz - 1.8);
+      makeNightstand(ox - 0.3, 0, oz + 1.8);
+
+      // West wall door: Wall spans Z axis. 
+      new Door(minX - 0.06, 0, doorCenterZ + 0.45, 'Bedroom', Math.PI/2, -Math.PI/2);
+
+      const bl = addPointLight(ox, 2.6, oz, 0xfff0d0, 1.8, 7, 'bedroom');
+      roomLights['Bedroom'] = [bl];
+      roomZones.push({ minX, maxX, minZ, maxZ, name: 'Bedroom' });
+    }
+function buildKitchen() {
+      const W = 5, D = 5.5, H = 3;
+      const minX = -6.2, maxX = -1.2;
+      const minZ = -6.0, maxZ = -0.5;
+      const ox = (minX+maxX)/2, oz = (minZ+maxZ)/2;
+
+      place(box(W, 0.1, D, MAT.floor()), ox, 0.05, oz);
+      place(box(W, 0.1, D, MAT.ceiling()), ox, H + 0.05, oz);
+
+      const doorCenterZ = -3.2; 
+      buildRoomWalls(minX, maxX, minZ, maxZ, 'E', doorCenterZ, 1.1);
+
+      makeKitchenCounters(ox, oz);
+      new Door(maxX + 0.06, 0, doorCenterZ - 0.45, 'Kitchen', -Math.PI/2, -Math.PI/2);
+
+      const kl = addSpotLight(ox, 2.8, oz, 0xfff8f0, 3, 8, 'kitchen');
+      roomLights['Kitchen'] = [kl];
+      roomZones.push({ minX, maxX, minZ, maxZ, name: 'Kitchen' });
+    }
+function buildBathroom() {
+      const W = 4, D = 5, H = 3;
+      const minX = 1.2, maxX = 5.2;
+      const minZ = -6.0, maxZ = -1.0;
+      const ox = (minX+maxX)/2, oz = (minZ+maxZ)/2;
+
+      place(box(W, 0.1, D, MAT.bathroom()), ox, 0.05, oz);
+      place(box(W, 0.1, D, MAT.ceiling()), ox, H + 0.05, oz);
+
+      const doorCenterZ = -3.8;
+      buildRoomWalls(minX, maxX, minZ, maxZ, 'W', doorCenterZ, 1.1);
+
+      makeBathroomFixtures(ox, oz);
+      new Door(minX - 0.06, 0, doorCenterZ + 0.45, 'Bathroom', Math.PI/2, -Math.PI/2);
+
+      const btl = addSpotLight(ox, 2.8, oz, 0xe8f0ff, 2, 6, 'bathroom');
+      roomLights['Bathroom'] = [btl];
+      roomZones.push({ minX, maxX, minZ, maxZ, name: 'Bathroom' });
+    }
+function wallMesh(x, y, z, w, h, d, collide = false) {
+      const m = place(box(w, h, d, MAT.wall()), x, y, z);
+      if (collide) addWall(x, y, z, w + 0.05, h + 0.1, d + 0.05);
+      return m;
+    }
+
+    function buildWallWithGap(start, end, fixedPos, axis, gapStart, gapEnd) {
+      const H = 3;
+      const thick = 0.12;
+      const len1 = gapStart - start;
+      const len2 = end - gapEnd;
+
+      if (len1 > 0) {
+        if (axis === 'X') wallMesh(start + len1/2, H/2, fixedPos, len1, H, thick, true);
+        else wallMesh(fixedPos, H/2, start + len1/2, thick, H, len1, true);
+      }
+      if (len2 > 0) {
+        if (axis === 'X') wallMesh(gapEnd + len2/2, H/2, fixedPos, len2, H, thick, true);
+        else wallMesh(fixedPos, H/2, gapEnd + len2/2, thick, H, len2, true);
+      }
+
+      // Lintel (visual only — no collision, so the player can walk under it)
+      const lintelH = 3.0 - 2.1;
+      const lintelY = 2.1 + lintelH/2;
+      const gapLen = gapEnd - gapStart;
+      if (axis === 'X') {
+        const lm = place(box(gapLen, lintelH, thick, MAT.wall()), (gapStart+gapEnd)/2, lintelY, fixedPos);
+      } else {
+        const lm = place(box(thick, lintelH, gapLen, MAT.wall()), fixedPos, lintelY, (gapStart+gapEnd)/2);
+      }
+    }
+
+    function buildRoomWalls(minX, maxX, minZ, maxZ, doorWall /* 'N', 'S', 'E', 'W' */, doorCenter, doorWidth) {
+      const H = 3;
+      const thick = 0.12;
+      const cy = H / 2;
+
+      // N: minZ
+      if (doorWall === 'N') buildWallWithGap(minX, maxX, minZ, 'X', doorCenter - doorWidth/2, doorCenter + doorWidth/2);
+      else wallMesh((minX+maxX)/2, cy, minZ, Math.abs(maxX-minX)+thick, H, thick, true);
+
+      // S: maxZ
+      if (doorWall === 'S') buildWallWithGap(minX, maxX, maxZ, 'X', doorCenter - doorWidth/2, doorCenter + doorWidth/2);
+      else wallMesh((minX+maxX)/2, cy, maxZ, Math.abs(maxX-minX)+thick, H, thick, true);
+
+      // W: minX
+      if (doorWall === 'W') buildWallWithGap(minZ, maxZ, minX, 'Z', doorCenter - doorWidth/2, doorCenter + doorWidth/2);
+      else wallMesh(minX, cy, (minZ+maxZ)/2, thick, H, Math.abs(maxZ-minZ)+thick, true);
+
+      // E: maxX
+      if (doorWall === 'E') buildWallWithGap(minZ, maxZ, maxX, 'Z', doorCenter - doorWidth/2, doorCenter + doorWidth/2);
+      else wallMesh(maxX, cy, (minZ+maxZ)/2, thick, H, Math.abs(maxZ-minZ)+thick, true);
+    }
+
+// ─── FURNITURE BUILDERS ───────────────────────────────────────
+    function makeSofa(x, y, z) {
+      const s = new THREE.Group();
+      // Seat
+      const seat = box(2.2, 0.4, 0.9, MAT.sofa()); seat.position.set(0, 0.2, 0); s.add(seat);
+      // Back
+      const back = box(2.2, 0.6, 0.2, MAT.sofa()); back.position.set(0, 0.7, -0.35); s.add(back);
+      // Arms
+      const armL = box(0.2, 0.5, 0.9, MAT.sofa()); armL.position.set(-1.1, 0.45, 0); s.add(armL);
+      const armR = armL.clone(); armR.position.x = 1.1; s.add(armR);
+      // Cushions
+      for (let i = -1; i <= 1; i++) {
+        const c = box(0.65, 0.15, 0.75, mat(0x9b7a5a, 0.8)); c.position.set(i * 0.72, 0.45, 0.05); s.add(c);
+      }
+      s.position.set(x, y, z);
+      scene.add(s);
+    }
+
+    function makeTVStand(x, y, z) {
+      const g = new THREE.Group();
+      const stand = box(2, 0.7, 0.5, MAT.dark()); stand.position.y = 0.35; g.add(stand);
+      const tv = box(1.8, 1.0, 0.08, MAT.dark()); tv.position.set(0, 1.15, 0);
+      g.add(tv);
+      const screen = box(1.7, 0.92, 0.01, new THREE.MeshStandardMaterial({ color: 0x111122, emissive: 0x001a33, emissiveIntensity: 0.5 }));
+      screen.position.set(0, 1.15, 0.05); g.add(screen);
+      g.position.set(x, y, z); scene.add(g);
+      addWall(x, 0.35, z, 2.1, 0.7, 0.55);
+    }
+
+    function makeCoffeeTable(x, y, z) {
+      const g = new THREE.Group();
+      const top = box(1.2, 0.08, 0.7, MAT.wood()); top.position.y = 0.45; g.add(top);
+      for (let px of [-0.5, 0.5]) for (let pz of [-0.28, 0.28]) {
+        const leg = box(0.06, 0.45, 0.06, MAT.wood()); leg.position.set(px, 0.225, pz); g.add(leg);
+      }
+      g.position.set(x, y, z); scene.add(g);
+    }
+
+    function makeBookshelf(x, y, z) {
+      const g = new THREE.Group();
+      const frame = box(0.6, 1.8, 0.3, MAT.wood()); frame.position.y = 0.9; g.add(frame);
+      for (let sh = 0; sh < 4; sh++) {
+        const shelf = box(0.56, 0.04, 0.28, MAT.wood()); shelf.position.set(0, 0.25 + sh * 0.45, 0); g.add(shelf);
+        for (let b = 0; b < 4; b++) {
+          const bk = box(0.1, 0.28 + Math.random() * 0.12, 0.22, mat(Math.random() * 0xffffff | 0, 0.9)); bk.position.set(-0.2 + b * 0.13, 0.29 + sh * 0.45 + 0.14, 0); g.add(bk);
+        }
+      }
+      g.position.set(x, y, z); scene.add(g);
+      addWall(x, 0.9, z, 0.65, 1.8, 0.35);
+    }
+
+    function makeRug(x, y, z, w, d) {
+      const rug = box(w, 0.02, d, mat(0x4a5568, 0.9)); rug.position.set(x, y, z); scene.add(rug);
+    }
+
+    function makeBed(x, y, z) {
+      const g = new THREE.Group();
+      const frame = box(2, 0.35, 2.2, MAT.wood()); frame.position.y = 0.175; g.add(frame);
+      const mattress = box(1.9, 0.3, 2.1, mat(0xf0f0f0, 0.9)); mattress.position.y = 0.5; g.add(mattress);
+      const pillow1 = box(0.6, 0.12, 0.5, MAT.white()); pillow1.position.set(-0.55, 0.67, 0.75); g.add(pillow1);
+      const pillow2 = pillow1.clone(); pillow2.position.x = 0.55; g.add(pillow2);
+      const blanket = box(1.9, 0.18, 1.5, MAT.bed()); blanket.position.set(0, 0.72, -0.2); g.add(blanket);
+      const headboard = box(2, 0.8, 0.12, MAT.wood()); headboard.position.set(0, 0.75, -1.06); g.add(headboard);
+      g.position.set(x, y, z); scene.add(g);
+      addWall(x, 0.35, z, 2.1, 0.7, 2.3);
+    }
+
+    function makeWardrobe(x, y, z) {
+      const g = new THREE.Group();
+      const body = box(1.4, 2, 0.55, MAT.wood()); body.position.y = 1; g.add(body);
+      const door1 = box(0.65, 1.9, 0.04, mat(0xb08040, 0.2, 0.1)); door1.position.set(-0.35, 1, 0.285); g.add(door1);
+      const door2 = door1.clone(); door2.position.x = 0.35; g.add(door2);
+      g.position.set(x, y, z); scene.add(g);
+      addWall(x, 1, z, 1.45, 2, 0.6);
+    }
+
+    function makeDesk(x, y, z) {
+      const g = new THREE.Group();
+      const top = box(1.2, 0.05, 0.7, MAT.wood()); top.position.y = 0.75; g.add(top);
+      for (let px of [-0.55, 0.55]) for (let pz of [-0.3, 0.3]) {
+        const leg = box(0.05, 0.75, 0.05, MAT.wood()); leg.position.set(px, 0.375, pz); g.add(leg);
+      }
+      const monitor = box(0.8, 0.5, 0.05, MAT.dark()); monitor.position.set(0, 1.05, 0.1); g.add(monitor);
+      const screen = box(0.75, 0.45, 0.01, new THREE.MeshStandardMaterial({ color: 0x001133, emissive: 0x002266, emissiveIntensity: 0.6 }));
+      screen.position.set(0, 1.05, 0.13); g.add(screen);
+      g.position.set(x, y, z); scene.add(g);
+    }
+
+    function makeNightstand(x, y, z) {
+      const g = new THREE.Group();
+      const body = box(0.5, 0.55, 0.45, MAT.wood()); body.position.y = 0.275; g.add(body);
+      const lamp = box(0.08, 0.35, 0.08, MAT.metal()); lamp.position.set(0, 0.73, 0); g.add(lamp);
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.2, 12), MAT.emission(0xfff8d0)); shade.position.set(0, 1, 0); g.add(shade);
+      g.position.set(x, y, z); scene.add(g);
+    }
+
+    function makeKitchenCounters(ox, oz) {
+      // Back counter
+      place(box(4.5, 0.9, 0.7, MAT.kitchen()), ox, 0.45, oz - 2.1);
+      place(box(4.5, 0.05, 0.75, MAT.metal()), ox, 0.92, oz - 2.1);
+      addWall(ox, 0.45, oz - 2.1, 4.6, 0.9, 0.75);
+
+      // Side counter
+      place(box(0.7, 0.9, 2.5, MAT.kitchen()), ox - 2.2, 0.45, oz + 0.5);
+      place(box(0.75, 0.05, 2.6, MAT.metal()), ox - 2.2, 0.92, oz + 0.5);
+      addWall(ox - 2.2, 0.45, oz + 0.5, 0.75, 0.9, 2.55);
+
+      // Overhead cabinets
+      place(box(4.5, 0.7, 0.5, mat(0xe0d8c8, 0.2)), ox, 2.15, oz - 1.85);
+
+      // Sink
+      const sink = box(0.7, 0.1, 0.5, MAT.metal()); sink.position.set(ox + 0.8, 0.92, oz - 1.85); scene.add(sink);
+
+      // Fridge
+      place(box(0.7, 2, 0.7, mat(0xd0d0d0, 0.1, 0.5)), ox + 1.9, 1, oz - 1.85);
+      addWall(ox + 1.9, 1, oz - 1.85, 0.75, 2, 0.75);
+
+      // Table
+      place(box(1.2, 0.05, 0.8, MAT.wood()), ox + 0.3, 0.78, oz + 1.8);
+      for (let px of [-0.5, 0.5]) for (let pz of [-0.35, 0.35]) {
+        place(box(0.04, 0.78, 0.04, MAT.wood()), ox + 0.3 + px, 0.39, oz + 1.8 + pz);
+      }
+    }
+
+    function makeBathroomFixtures(ox, oz) {
+      // ═══════════════════════════════════════════════════════
+      //  BATHROOM LAYOUT (ox ≈ 3.2, oz ≈ -3.5)
+      //  Room bounds: X [1.2 .. 5.2], Z [-6.0 .. -1.0]
+      //
+      //  ┌──────────────────────────┐  Z = -6.0 (back wall)
+      //  │  BATHTUB (back-right)    │
+      //  │                          │
+      //  │  SHOWER        TOILET    │
+      //  │  (front-right) (front-L) │
+      //  │                          │
+      //  │  VANITY+MIRROR (left)    │
+      //  └──────────────────────────┘  Z = -1.0 (front wall)
+      // ═══════════════════════════════════════════════════════
+
+      const whiteCeramic = mat(0xf5f5f5, 0.08, 0.15);
+      const porcelain = mat(0xfafafa, 0.05, 0.1);
+      const chromeMat = mat(0xcccccc, 0.05, 0.95);
+      const tileMat = mat(0xd8e8f0, 0.15, 0.05);
+      const waterCol = new THREE.MeshStandardMaterial({ color: 0x88bbdd, transparent: true, opacity: 0.4, roughness: 0.0, metalness: 0.1 });
+      const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xddeeff, transparent: true, opacity: 0.15, roughness: 0.0, metalness: 0.05 });
+      const towelMat = mat(0x4488aa, 0.9, 0.0);
+      const rugMat = mat(0x6699aa, 0.95, 0.0);
+
+      // ─── TILE ACCENT (back wall strip — visual tile wainscoting) ───
+      place(box(3.8, 1.2, 0.03, tileMat), ox, 0.65, oz - 2.42);
+
+      // ═══════════════════════════════════════════════════════
+      //  1. BATHTUB (back-right corner)
+      // ═══════════════════════════════════════════════════════
+      const tubG = new THREE.Group();
+      // Outer shell
+      const tubOuter = box(1.6, 0.55, 0.75, whiteCeramic);
+      tubOuter.position.set(0, 0.275, 0); tubG.add(tubOuter);
+      // Inner basin (slightly recessed)
+      const tubInner = box(1.4, 0.35, 0.6, mat(0xeef4f8, 0.03, 0.2));
+      tubInner.position.set(0, 0.35, 0); tubG.add(tubInner);
+      // Water inside tub
+      const tubWater = box(1.35, 0.05, 0.55, waterCol);
+      tubWater.position.set(0, 0.42, 0); tubG.add(tubWater);
+      // Rim (decorative edge)
+      const rimL = box(0.06, 0.08, 0.75, chromeMat); rimL.position.set(-0.8, 0.55, 0); tubG.add(rimL);
+      const rimR = rimL.clone(); rimR.position.x = 0.8; tubG.add(rimR);
+      const rimF = box(1.72, 0.08, 0.06, chromeMat); rimF.position.set(0, 0.55, 0.375); tubG.add(rimF);
+      const rimB = rimF.clone(); rimB.position.z = -0.375; tubG.add(rimB);
+      // Faucet
+      const faucetBase = box(0.06, 0.2, 0.06, chromeMat); faucetBase.position.set(0.55, 0.65, -0.3); tubG.add(faucetBase);
+      const faucetSpout = box(0.04, 0.04, 0.15, chromeMat); faucetSpout.position.set(0.55, 0.75, -0.22); tubG.add(faucetSpout);
+      // Handles
+      const handleL = box(0.08, 0.06, 0.04, chromeMat); handleL.position.set(0.42, 0.62, -0.3); tubG.add(handleL);
+      const handleR = handleL.clone(); handleR.position.x = 0.68; tubG.add(handleR);
+      tubG.position.set(ox + 0.8, 0, oz - 2.05);
+      scene.add(tubG);
+      addWall(ox + 0.8, 0.28, oz - 2.05, 1.65, 0.6, 0.8);
+
+      // ═══════════════════════════════════════════════════════
+      //  2. TOILET (front-left area)
+      // ═══════════════════════════════════════════════════════
+      const toiletG = new THREE.Group();
+      // Base/pedestal
+      const toiletBase = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.08, 16), porcelain);
+      toiletBase.position.set(0, 0.04, 0); toiletG.add(toiletBase);
+      // Bowl
+      const bowlOuter = box(0.4, 0.35, 0.5, porcelain);
+      bowlOuter.position.set(0, 0.22, 0.05); toiletG.add(bowlOuter);
+      // Bowl rim (slightly wider)
+      const bowlRim = box(0.42, 0.04, 0.52, porcelain);
+      bowlRim.position.set(0, 0.4, 0.05); toiletG.add(bowlRim);
+      // Seat (slightly colored)
+      const seat = box(0.38, 0.03, 0.45, mat(0xf0f0f0, 0.15, 0.05));
+      seat.position.set(0, 0.425, 0.05); toiletG.add(seat);
+      // Lid (angled slightly back)
+      const lid = box(0.38, 0.03, 0.42, mat(0xf2f2f2, 0.1, 0.05));
+      lid.position.set(0, 0.6, -0.18); lid.rotation.x = -0.8; toiletG.add(lid);
+      // Tank
+      const tank = box(0.38, 0.35, 0.18, porcelain);
+      tank.position.set(0, 0.56, -0.27); toiletG.add(tank);
+      // Tank lid
+      const tankLid = box(0.4, 0.04, 0.2, porcelain);
+      tankLid.position.set(0, 0.74, -0.27); toiletG.add(tankLid);
+      // Flush handle
+      const flushHandle = box(0.1, 0.03, 0.03, chromeMat);
+      flushHandle.position.set(0.22, 0.72, -0.27); toiletG.add(flushHandle);
+      // Water inside bowl
+      const bowlWater = box(0.3, 0.02, 0.35, waterCol);
+      bowlWater.position.set(0, 0.2, 0.05); toiletG.add(bowlWater);
+      toiletG.position.set(ox - 0.9, 0, oz + 0.7);
+      scene.add(toiletG);
+
+      // Toilet paper holder
+      const tpHolder = new THREE.Group();
+      const tpBar = box(0.03, 0.03, 0.18, chromeMat); tpBar.position.set(0, 0, 0); tpHolder.add(tpBar);
+      const tpMount = box(0.06, 0.12, 0.03, chromeMat); tpMount.position.set(0, 0, -0.1); tpHolder.add(tpMount);
+      const tpRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 12), mat(0xf5f5ee, 0.95, 0.0));
+      tpRoll.rotation.x = Math.PI / 2; tpRoll.position.set(0, 0, 0.04); tpHolder.add(tpRoll);
+      tpHolder.position.set(ox - 0.45, 0.65, oz + 0.95);
+      scene.add(tpHolder);
+
+      // ═══════════════════════════════════════════════════════
+      //  3. VANITY + SINK (left wall, center-Z)
+      // ═══════════════════════════════════════════════════════
+      const vanityG = new THREE.Group();
+      // Cabinet body
+      const cabinet = box(0.8, 0.7, 0.45, mat(0x6b5b4f, 0.35, 0.05));
+      cabinet.position.set(0, 0.35, 0); vanityG.add(cabinet);
+      // Cabinet doors (two)
+      const cabDoor1 = box(0.36, 0.58, 0.03, mat(0x7a6a5e, 0.3, 0.05));
+      cabDoor1.position.set(-0.18, 0.35, 0.235); vanityG.add(cabDoor1);
+      const cabDoor2 = cabDoor1.clone(); cabDoor2.position.x = 0.18; vanityG.add(cabDoor2);
+      // Cabinet handles
+      const cabHandle1 = box(0.02, 0.1, 0.03, chromeMat); cabHandle1.position.set(-0.04, 0.35, 0.26); vanityG.add(cabHandle1);
+      const cabHandle2 = cabHandle1.clone(); cabHandle2.position.x = 0.04; vanityG.add(cabHandle2);
+      // Countertop
+      const counter = box(0.85, 0.04, 0.5, mat(0xe8e0d8, 0.08, 0.3));
+      counter.position.set(0, 0.72, 0); vanityG.add(counter);
+      // Basin sink (recessed into counter)
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.12, 20), porcelain);
+      basin.position.set(0, 0.68, 0.05); vanityG.add(basin);
+      // Water in basin
+      const basinWater = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.02, 16), waterCol);
+      basinWater.position.set(0, 0.65, 0.05); vanityG.add(basinWater);
+      // Faucet
+      const sinkFaucetBase = box(0.04, 0.18, 0.04, chromeMat);
+      sinkFaucetBase.position.set(0, 0.83, -0.1); vanityG.add(sinkFaucetBase);
+      const sinkSpout = box(0.03, 0.03, 0.12, chromeMat);
+      sinkSpout.position.set(0, 0.92, -0.04); vanityG.add(sinkSpout);
+      // Soap dispenser
+      const soapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.1, 10), mat(0xddc8a0, 0.4, 0.1));
+      soapBase.position.set(0.28, 0.79, -0.05); vanityG.add(soapBase);
+      const soapPump = box(0.02, 0.06, 0.02, chromeMat);
+      soapPump.position.set(0.28, 0.87, -0.05); vanityG.add(soapPump);
+      vanityG.position.set(ox - 0.9, 0, oz - 0.8);
+      scene.add(vanityG);
+      addWall(ox - 0.9, 0.35, oz - 0.8, 0.85, 0.75, 0.5);
+
+      // ─── MIRROR (above vanity, on left wall) ──────────────
+      const mirrorG = new THREE.Group();
+      const mirrorFrame = box(0.7, 0.9, 0.04, mat(0x888888, 0.15, 0.6));
+      mirrorFrame.position.set(0, 0, 0); mirrorG.add(mirrorFrame);
+      const mirrorSurface = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.82, 0.01),
+        new THREE.MeshStandardMaterial({ color: 0xd0e0f0, metalness: 0.95, roughness: 0.02 })
+      );
+      mirrorSurface.position.set(0, 0, 0.025); mirrorG.add(mirrorSurface);
+      mirrorG.position.set(ox - 1.35, 1.4, oz - 0.8);
+      scene.add(mirrorG);
+
+      // ═══════════════════════════════════════════════════════
+      //  4. SHOWER ENCLOSURE (front-right corner)
+      // ═══════════════════════════════════════════════════════
+      const showerG = new THREE.Group();
+      // Floor tray
+      const showerTray = box(1.1, 0.06, 1.1, mat(0xe0e8ee, 0.05, 0.2));
+      showerTray.position.set(0, 0.03, 0); showerG.add(showerTray);
+      // Glass wall - front
+      const glassF = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.03), glassMat);
+      glassF.position.set(0, 1.08, 0.55); showerG.add(glassF);
+      // Glass wall - side (partial, leaving gap for entry)
+      const glassS = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.1, 0.6), glassMat);
+      glassS.position.set(-0.55, 1.08, 0.25); showerG.add(glassS);
+      // Chrome frame strips on glass
+      const glassFrameF = box(1.1, 0.03, 0.04, chromeMat); glassFrameF.position.set(0, 2.13, 0.55); showerG.add(glassFrameF);
+      const glassFrameS = box(0.04, 0.03, 0.6, chromeMat); glassFrameS.position.set(-0.55, 2.13, 0.25); showerG.add(glassFrameS);
+      // Shower pipe (vertical)
+      const showerPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.8, 8), chromeMat);
+      showerPipe.position.set(0.45, 1.2, -0.45); showerG.add(showerPipe);
+      // Showerhead
+      const showerHead = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.04, 12), chromeMat);
+      showerHead.position.set(0.45, 2.1, -0.35); showerHead.rotation.x = 0.4; showerG.add(showerHead);
+      // Shower arm (horizontal pipe to head)
+      const showerArm = box(0.02, 0.02, 0.15, chromeMat);
+      showerArm.position.set(0.45, 2.08, -0.4); showerG.add(showerArm);
+      // Shower valve/knob
+      const showerKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.04, 8), chromeMat);
+      showerKnob.rotation.z = Math.PI / 2; showerKnob.position.set(0.45, 1.1, -0.45); showerG.add(showerKnob);
+      // Drain on floor
+      const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.01, 12), chromeMat);
+      drain.position.set(0, 0.065, 0); showerG.add(drain);
+      showerG.position.set(ox + 1.0, 0, oz + 0.6);
+      scene.add(showerG);
+      addWall(ox + 1.0, 0.5, oz + 0.6, 1.15, 1.0, 1.15);
+
+      // ═══════════════════════════════════════════════════════
+      //  5. TOWEL RACK (on right wall)
+      // ═══════════════════════════════════════════════════════
+      const towelRackG = new THREE.Group();
+      // Mounting brackets
+      const bracket1 = box(0.04, 0.04, 0.08, chromeMat); bracket1.position.set(-0.25, 0, 0); towelRackG.add(bracket1);
+      const bracket2 = bracket1.clone(); bracket2.position.x = 0.25; towelRackG.add(bracket2);
+      // Bar
+      const towelBar = box(0.55, 0.025, 0.025, chromeMat);
+      towelBar.position.set(0, 0, 0.04); towelRackG.add(towelBar);
+      // Towel (draped over bar)
+      const towel = box(0.45, 0.5, 0.04, towelMat);
+      towel.position.set(0, -0.26, 0.06); towelRackG.add(towel);
+      towelRackG.position.set(ox + 1.5, 1.2, oz - 0.5);
+      scene.add(towelRackG);
+
+      // Second towel rack (hand towel, near vanity)
+      const handTowelG = new THREE.Group();
+      const htBar = box(0.3, 0.02, 0.02, chromeMat); htBar.position.set(0, 0, 0.03); handTowelG.add(htBar);
+      const htBracket = box(0.04, 0.04, 0.06, chromeMat); htBracket.position.set(0, 0, 0); handTowelG.add(htBracket);
+      const handTowel = box(0.25, 0.3, 0.02, mat(0xf0f0f0, 0.9, 0.0));
+      handTowel.position.set(0, -0.16, 0.05); handTowelG.add(handTowel);
+      handTowelG.position.set(ox - 0.5, 1.1, oz - 1.0);
+      scene.add(handTowelG);
+
+      // ═══════════════════════════════════════════════════════
+      //  6. BATH MAT (in front of bathtub)
+      // ═══════════════════════════════════════════════════════
+      const bathMat = box(0.7, 0.02, 0.45, rugMat);
+      place(bathMat, ox + 0.8, 0.11, oz - 1.55);
+
+      // ═══════════════════════════════════════════════════════
+      //  7. WALL-MOUNTED SHELF (small storage shelf)
+      // ═══════════════════════════════════════════════════════
+      const shelfG = new THREE.Group();
+      const shelfBoard = box(0.5, 0.03, 0.15, mat(0xd0d0d0, 0.1, 0.3));
+      shelfBoard.position.set(0, 0, 0); shelfG.add(shelfBoard);
+      // Items on shelf (bottles)
+      const bottle1 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.12, 8), mat(0x2277aa, 0.3, 0.1));
+      bottle1.position.set(-0.12, 0.075, 0); shelfG.add(bottle1);
+      const bottle2 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 8), mat(0x22aa44, 0.3, 0.1));
+      bottle2.position.set(0.05, 0.085, 0); shelfG.add(bottle2);
+      const bottle3 = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.1, 8), mat(0xcc6633, 0.4, 0.1));
+      bottle3.position.set(0.18, 0.065, 0); shelfG.add(bottle3);
+      shelfG.position.set(ox + 1.5, 1.6, oz - 1.7);
+      scene.add(shelfG);
+
+      // ═══════════════════════════════════════════════════════
+      //  8. WASTE BIN (small, near toilet)
+      // ═══════════════════════════════════════════════════════
+      const binG = new THREE.Group();
+      const binBody = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.3, 10), mat(0xc0c0c0, 0.15, 0.4));
+      binBody.position.set(0, 0.15, 0); binG.add(binBody);
+      const binRim = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.01, 6, 16), chromeMat);
+      binRim.rotation.x = Math.PI / 2; binRim.position.set(0, 0.3, 0); binG.add(binRim);
+      binG.position.set(ox - 0.45, 0, oz + 0.4);
+      scene.add(binG);
+    }
+
+    // ─── DOORS ────────────────────────────────────────────────────
+
+    class Door {
+      constructor(x, y, z, roomName, rotation, openSwing) {
+        this.isOpen = false;
+        this.isAnimating = false;
+        this.roomName = roomName;
+        this.baseRotation = rotation;
+        this.openAngle = rotation + openSwing;
+
+        this.pivot = new THREE.Object3D();
+        this.pivot.position.set(x, y, z);
+        this.pivot.rotation.y = rotation;
+        scene.add(this.pivot);
+
+        const doorWidth = 0.9;
+        const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(doorWidth, 2.1, 0.06), MAT.door());
+        doorMesh.castShadow = true;
+        
+        // Pivot is originally left or right aligned. 
+        // We must offset the mesh by half the width so it hinges at the pivot edge.
+        doorMesh.position.set(openSwing > 0 ? doorWidth/2 : -doorWidth/2, 1.05, 0); 
+        this.pivot.add(doorMesh);
+
+        this.buildFrame(x, y, z, doorWidth, rotation);
+
+        this.bbox = new THREE.Box3();
+        this.updateBBox();
+
+        this.prompt = `Open ${roomName} Door`;
+        interactables.push(this);
+      }
+
+      buildFrame(x, y, z, w, rot) {
+         const fm = mat(0x5a3e20, 0.4);
+         const frameGrp = new THREE.Object3D();
+         frameGrp.position.set(x, y, z);
+         frameGrp.rotation.y = rot;
+         scene.add(frameGrp);
+
+         const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.2, 0.12), fm);
+         p1.position.set(0, 1.1, 0);
+         frameGrp.add(p1);
+
+         const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.2, 0.12), fm);
+         p2.position.set(w, 1.1, 0);
+         frameGrp.add(p2);
+
+         const t1 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.1, 0.12), fm);
+         t1.position.set(w/2, 2.15, 0);
+         frameGrp.add(t1);
+      }
+
+      updateBBox() {
+        const doorChild = this.pivot.children[0];
+        const worldPos = new THREE.Vector3();
+        doorChild.getWorldPosition(worldPos);
+        this.bbox.setFromCenterAndSize(worldPos, new THREE.Vector3(1.2, 2.4, 0.5));
+      }
+
+      getPrompt() {
+        return this.isOpen ? `Close ${this.roomName} Door` : `Open ${this.roomName} Door`;
+      }
+
+      interact() {
+        if (this.isAnimating) return;
+        this.isOpen = !this.isOpen;
+        this.animateTo(this.isOpen ? this.openAngle : this.baseRotation);
+      }
+
+      animateTo(targetY) {
+        this.isAnimating = true;
+        this._targetY = targetY;
+      }
+
+      update(dt) {
+        if (!this.isAnimating) return;
+        const cur = this.pivot.rotation.y;
+        const diff = this._targetY - cur;
+        if (Math.abs(diff) < 0.005) {
+          this.pivot.rotation.y = this._targetY;
+          this.isAnimating = false;
+        } else {
+          this.pivot.rotation.y += diff * Math.min(dt * 4, 1);
+        }
+        this.updateBBox();
+      }
+    }
+
+    function makeDoor(x, y, z, roomName, hingeDir) {
+      return new Door(x, y, z, roomName, hingeDir);
+    }
+
+    // ─── LIGHTS ───────────────────────────────────────────────────
+    class ToggleLight {
+      constructor(light, name) {
+        this.light = light;
+        this.isOn = true;
+        this.name = name;
+        // Create a small visible switch cube
+        const swMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 0.18, 0.04),
+          mat(0xdddddd, 0.3)
+        );
+        swMesh.userData.toggleLight = this;
+        this.switchMesh = swMesh;
+        this.bbox = new THREE.Box3();
+        this.indicator = new THREE.Mesh(
+          new THREE.BoxGeometry(0.06, 0.06, 0.01),
+          MAT.emission(0x00ff44)
+        );
+        this.indicator.position.z = 0.025;
+        swMesh.add(this.indicator);
+        scene.add(swMesh);
+        interactables.push(this);
+      }
+
+      placeSwitch(x, y, z) {
+        this.switchMesh.position.set(x, y, z);
+        this.bbox.setFromObject(this.switchMesh);
+        this.bbox.expandByScalar(0.3);
+        return this;
+      }
+
+      getPrompt() { return this.isOn ? `Turn Off ${this.name} Light` : `Turn On ${this.name} Light`; }
+
+      interact() {
+        this.isOn = !this.isOn;
+        this.light.visible = this.isOn;
+        this.indicator.material = MAT.emission(this.isOn ? 0x00ff44 : 0xff2200);
+      }
+    }
+
+    function addPointLight(x, y, z, color, intensity, distance, key) {
+      const light = new THREE.PointLight(color, intensity, distance, 1.5);
+      light.position.set(x, y, z);
+      light.castShadow = true;
+      light.shadow.mapSize.width = 512;
+      light.shadow.mapSize.height = 512;
+      light.shadow.camera.near = 0.2;
+      light.shadow.camera.far = distance;
+      scene.add(light);
+      // Ceiling fixture
+      const fixture = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.1, 16), MAT.emission(color));
+      fixture.position.set(x, y - 0.05, z); scene.add(fixture);
+      return light;
+    }
+
+    function addSpotLight(x, y, z, color, intensity, distance, key) {
+      const light = new THREE.SpotLight(color, intensity, distance, Math.PI / 5, 0.3, 1.5);
+      light.position.set(x, y, z);
+      light.target.position.set(x, 0, z);
+      light.castShadow = true;
+      light.shadow.mapSize.width = 512;
+      scene.add(light);
+      scene.add(light.target);
+      const fix = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.15, 16), MAT.emission(color));
+      fix.position.set(x, y - 0.05, z); fix.rotation.z = Math.PI; scene.add(fix);
+      return light;
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  LIGHTING SETUP (Global + Per-Room toggles)
+    // ─────────────────────────────────────────────────────────────
+    function setupLighting() {
+      scene.add(new THREE.AmbientLight(0x606080, 0.8));
+
+      // Sun (directional)
+      const sun = new THREE.DirectionalLight(0xfff5d0, 0.8);
+      sun.position.set(10, 20, -5);
+      sun.castShadow = true;
+      sun.shadow.camera.left = -30;
+      sun.shadow.camera.right = 30;
+      sun.shadow.camera.top = 30;
+      sun.shadow.camera.bottom = -30;
+      sun.shadow.mapSize.width = 1024;
+      sun.shadow.mapSize.height = 1024;
+      scene.add(sun);
+
+      // Light switches (placed on walls near room entries)
+      const switches = [
+        { key: 'Hallway', room: 'hallway', x: 1.1, y: 1.2, z: 0, lightKey: 'Hallway' },
+        { key: 'Living Room', room: 'living', x: -1.1, y: 1.2, z: 2.3, lightKey: 'Living Room' },
+        { key: 'Bedroom', room: 'bedroom', x: 1.1, y: 1.2, z: 3.1, lightKey: 'Bedroom' },
+        { key: 'Kitchen', room: 'kitchen', x: -1.1, y: 1.2, z: -2.6, lightKey: 'Kitchen' },
+        { key: 'Bathroom', room: 'bathroom', x: 1.1, y: 1.2, z: -3.2, lightKey: 'Bathroom' },
+      ];
+
+      switches.forEach(sw => {
+        const lights = roomLights[sw.key];
+        if (!lights || !lights[0]) return;
+        const tl = new ToggleLight(lights[0], sw.key);
+        tl.placeSwitch(sw.x, sw.y, sw.z);
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  INPUT HANDLING
+    // ─────────────────────────────────────────────────────────────
+    function setupInput() {
+      document.addEventListener('keydown', e => {
+        keys[e.code] = true;
+        if (e.code === 'KeyH') toggleHUD();
+        if (e.code === 'KeyF') tryInteract(); // E is used for turning right
+      });
+      document.addEventListener('keyup', e => keys[e.code] = false);
+
+      document.addEventListener('mousemove', e => {
+        if (!pointerLocked) return;
+        const sens = 0.002;
+        yaw -= e.movementX * sens;
+        pitch -= e.movementY * sens;
+        pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+      });
+
+      document.addEventListener('pointerlockchange', () => {
+        pointerLocked = document.pointerLockElement === renderer.domElement;
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+      });
+    }
+
+    function toggleHUD() {
+      hudVisible = !hudVisible;
+      const panel = document.getElementById('controls-panel');
+      panel.classList.toggle('hidden', !hudVisible);
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  INTERACTION SYSTEM (Raycasting — mirrors InteractionSystem.cs)
+    // ─────────────────────────────────────────────────────────────
+    const raycaster = new THREE.Raycaster();
+    let currentInteractable = null;
+
+    function updateInteraction() {
+      raycaster.set(camera.position, camera.getWorldDirection(new THREE.Vector3()));
+      raycaster.far = 2.8;
+
+      const hits = raycaster.intersectObjects(scene.children, true);
+      currentInteractable = null;
+
+      for (const hit of hits) {
+        if (hit.distance > 2.8) break;
+        // Check doors
+        for (const ia of interactables) {
+          if (ia instanceof Door) {
+            // Check if hit object is in the door pivot hierarchy
+            let obj = hit.object;
+            while (obj) {
+              if (obj === ia.pivot) { currentInteractable = ia; break; }
+              obj = obj.parent;
+            }
+          } else if (ia.switchMesh && (hit.object === ia.switchMesh || hit.object.parent === ia.switchMesh)) {
+            currentInteractable = ia;
+          }
+          if (currentInteractable) break;
+        }
+        if (currentInteractable) break;
+      }
+
+      const promptEl = document.getElementById('prompt');
+      if (currentInteractable) {
+        promptEl.textContent = `[F]  ${currentInteractable.getPrompt()}`;
+        promptEl.classList.add('visible');
+      } else {
+        promptEl.classList.remove('visible');
+      }
+    }
+
+    function tryInteract() {
+      if (currentInteractable) currentInteractable.interact();
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  ROOM TRIGGER SYSTEM (mirrors RoomTrigger.cs + UIController.cs)
+    // ─────────────────────────────────────────────────────────────
+    function updateRoomZone() {
+      const px = player.pos.x, pz = player.pos.z;
+      let found = false;
+      for (const z of roomZones) {
+        if (px >= z.minX && px <= z.maxX && pz >= z.minZ && pz <= z.maxZ) {
+          if (z.name !== currentRoomName) {
+            currentRoomName = z.name;
+            showRoomName(z.name);
+          }
+          found = true;
+          break;
+        }
+      }
+    }
+
+    let roomNameFadeTimer = null;
+    function showRoomName(name) {
+      const el = document.getElementById('room-name');
+      el.textContent = name.toUpperCase();
+      el.classList.add('visible');
+      if (roomNameFadeTimer) clearTimeout(roomNameFadeTimer);
+      roomNameFadeTimer = setTimeout(() => el.classList.remove('visible'), 3000);
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  COLLISION DETECTION (AABB — mirrors Unity CharacterController)
+    // ─────────────────────────────────────────────────────────────
+    function resolveCollisions(newPos) {
+      const r = player.radius;
+      const playerHeight = 1.8; // Player is about 1.8m tall
+      for (const w of walls) {
+        // Skip walls that are entirely above the player (e.g. lintels above doors)
+        if (w.minY > playerHeight) continue;
+        
+        const closestX = Math.max(w.minX, Math.min(newPos.x, w.maxX));
+        const closestZ = Math.max(w.minZ, Math.min(newPos.z, w.maxZ));
+        const dx = newPos.x - closestX;
+        const dz = newPos.z - closestZ;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist < r && dist > 0) {
+          const nx = dx / dist, nz = dz / dist;
+          const overlap = r - dist;
+          newPos.x += nx * overlap;
+          newPos.z += nz * overlap;
+        }
+      }
+      // Keep within outer apartment boundary
+      newPos.x = Math.max(-9.2, Math.min(6.2, newPos.x));
+      newPos.z = Math.max(-6.0, Math.min(6.0, newPos.z));
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  PLAYER MOVEMENT (mirrors FirstPersonController.cs + MouseLook.cs)
+    // ─────────────────────────────────────────────────────────────
+    function updatePlayer(dt) {
+      const sprint = keys['ShiftLeft'] || keys['ShiftRight'];
+      const speed = player.speed * (sprint ? player.sprintMult : 1);
+
+      // Keyboard Turning (Q/E or Left/Right Arrows)
+      const turnSpeed = 2.5; // Radians per second
+      if (keys['KeyQ'] || keys['ArrowLeft']) yaw += turnSpeed * dt;
+      if (keys['KeyE'] || keys['ArrowRight']) yaw -= turnSpeed * dt;
+
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+
+      const dir = new THREE.Vector3();
+      if (keys['KeyW'] || keys['ArrowUp']) dir.addScaledVector(forward, 1);
+      if (keys['KeyS'] || keys['ArrowDown']) dir.addScaledVector(forward, -1);
+      if (keys['KeyD']) dir.addScaledVector(right, 1);
+      if (keys['KeyA']) dir.addScaledVector(right, -1);
+
+      if (dir.length() > 0) dir.normalize();
+
+      const newPos = player.pos.clone().addScaledVector(dir, speed * dt);
+      resolveCollisions(newPos);
+      player.pos.copy(newPos);
+
+      // Apply camera
+      camera.position.set(player.pos.x, player.pos.y, player.pos.z);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  MINIMAP
+    // ─────────────────────────────────────────────────────────────
+    const mm = { canvas: null, ctx: null, scale: 8, offsetX: 80, offsetZ: 65 };
+
+    function setupMinimap() {
+      mm.canvas = document.getElementById('mm-canvas');
+      mm.canvas.width = 160;
+      mm.canvas.height = 130;
+      mm.ctx = mm.canvas.getContext('2d');
+    }
+
+    function drawMinimap() {
+      const ctx = mm.ctx;
+      ctx.clearRect(0, 0, 160, 130);
+
+      const S = mm.scale, ox = mm.offsetX, oz = mm.offsetZ;
+
+      // Helper: world → minimap
+      const wx = (worldX) => worldX * S + ox;
+      const wz = (worldZ) => worldZ * S + oz;
+
+      // Rooms
+      const rooms = [
+        { name: 'HALLWAY', x: -1.2, z: -6, w: 2.4, d: 12, color: '#2a3a4a' },
+        { name: 'LIVING', x: -9.2, z: -0.5, w: 8, d: 6, color: '#3a2a2a' },
+        { name: 'BEDROOM', x: 1.2, z: 0, w: 5, d: 5, color: '#2a3a2a' },
+        { name: 'KITCHEN', x: -6.2, z: -6, w: 5, d: 5, color: '#3a3a2a' },
+        { name: 'BATHROOM', x: 1.2, z: -6, w: 4, d: 4, color: '#2a2a3a' },
+      ];
+
+      rooms.forEach(r => {
+        ctx.fillStyle = r.color;
+        ctx.fillRect(wx(r.x), wz(r.z), r.w * S, r.d * S);
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(wx(r.x), wz(r.z), r.w * S, r.d * S);
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.font = '7px sans-serif';
+        ctx.fillText(r.name, wx(r.x) + 3, wz(r.z) + 10);
+      });
+
+      // Player dot
+      ctx.beginPath();
+      ctx.arc(wx(player.pos.x), wz(player.pos.z), 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff4466';
+      ctx.fill();
+
+      // Direction arrow
+      const px = wx(player.pos.x), pz = wz(player.pos.z);
+      const fwd = 8;
+      ctx.beginPath();
+      ctx.moveTo(px, pz);
+      ctx.lineTo(px - Math.sin(yaw) * fwd, pz - Math.cos(yaw) * fwd);
+      ctx.strokeStyle = '#ff6688';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  FPS COUNTER
+    // ─────────────────────────────────────────────────────────────
+    function updateFPS() {
+      frameCount++;
+      const now = performance.now();
+      if (now - lastFPSTime >= 500) {
+        const fps = Math.round(frameCount / ((now - lastFPSTime) / 1000));
+        document.getElementById('stats').textContent =
+          `FPS: ${fps}  |  Pos: (${player.pos.x.toFixed(1)}, ${player.pos.z.toFixed(1)})  |  Room: ${currentRoomName || 'Hallway'}`;
+        frameCount = 0;
+        lastFPSTime = now;
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  MAIN LOOP
+    // ─────────────────────────────────────────────────────────────
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      updatePlayer(dt);
+      updateInteraction();
+      updateRoomZone();
+      interactables.forEach(ia => { if (ia instanceof Door) ia.update(dt); });
+      drawMinimap();
+      updateFPS();
+
+      renderer.render(scene, camera);
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    //  START
+    // ─────────────────────────────────────────────────────────────
+    function startSimulation() {
+      const overlay = document.getElementById('overlay');
+      overlay.classList.add('fade-out');
+      setTimeout(() => { overlay.style.display = 'none'; init(); }, 600);
+      setTimeout(() => {
+        renderer.domElement.requestPointerLock();
+        showRoomName('Hallway');
+      }, 800);
+    }
+  </script>
+</body>
+
+</html>
